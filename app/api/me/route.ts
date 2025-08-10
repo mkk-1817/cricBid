@@ -1,0 +1,12 @@
+import { NextResponse } from "next/server"
+import { cookies } from "next/headers"
+
+export async function GET() {
+  const c = cookies()
+  let pid = c.get("pid")?.value
+  if (!pid) {
+    pid = crypto.randomUUID()
+    c.set("pid", pid, { httpOnly: true, sameSite: "lax", path: "/" })
+  }
+  return NextResponse.json({ pid })
+}
