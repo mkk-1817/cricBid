@@ -59,7 +59,7 @@ export default function HomePage() {
               <form onSubmit={onCreateSubmit} className="grid gap-4 pt-4">
                 <div className="grid gap-2">
                   <Label htmlFor="name">Your Name</Label>
-                  <Input id="name" name="name" placeholder="e.g., Priya" required />
+                  <Input id="name" name="name" placeholder="e.g., Khaleef" required />
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="teamName">Team Name (optional)</Label>

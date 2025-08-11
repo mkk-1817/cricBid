@@ -31,6 +31,91 @@ type Me = { pid: string } | null
 const BID_SECONDS = 30
 const MAX_ROSTER = 15
 
+// Cricket color palette
+const palette = [
+  "#1B5E20", // green
+  "#FFD600", // yellow
+  "#0288D1", // blue
+  "#FF6F00", // orange
+  "#C62828", // red
+  "#F9A825", // gold
+  "#43A047", // light green
+  "#1565C0", // deep blue
+]
+
+// --- Header ---
+function CricBidHeader() {
+  return (
+    <header className="w-full py-4 px-8 flex items-center justify-between bg-gradient-to-r from-[#1B5E20] via-[#FFD600] to-[#0288D1] shadow-lg mb-4 rounded-lg">
+      <h1 className="text-3xl font-bold text-white drop-shadow-lg tracking-wider">CricBid</h1>
+    </header>
+  )
+}
+
+// --- Round Table UI for Participants ---
+function RoundTable({ participants, nominatedId, onBid, myParticipant }: {
+  participants: Participant[]
+  nominatedId?: string
+  onBid: () => void
+  myParticipant?: Participant
+}) {
+  const radius = 180
+  const center = 220
+  const nominatedIndex = participants.findIndex(p => p.id === nominatedId)
+  return (
+    <div className="relative w-[440px] h-[440px] mx-auto my-8">
+      {/* Players around the table */}
+      {participants.map((p, i) => {
+        const angle = (2 * Math.PI * i) / participants.length
+        const x = center + radius * Math.cos(angle) - 50
+        const y = center + radius * Math.sin(angle) - 30
+        return (
+          <div
+            key={p.id}
+            className="absolute flex flex-col items-center"
+            style={{
+              left: x,
+              top: y,
+              width: 100,
+              zIndex: 1,
+            }}
+          >
+            <div
+              className="rounded-full shadow-lg px-4 py-2 font-semibold border-4"
+              style={{
+                background: palette[i % palette.length],
+                color: "#fff",
+                borderColor: nominatedIndex === i ? "#FFD600" : "#fff",
+                fontSize: nominatedIndex === i ? "1.2rem" : "1rem",
+                boxShadow: nominatedIndex === i ? "0 0 16px #FFD600" : undefined,
+                transition: "all 0.2s",
+              }}
+            >
+              {p.teamName}
+            </div>
+            <span className="text-xs mt-1" style={{ color: palette[i % palette.length] }}>{p.name}</span>
+          </div>
+        )
+      })}
+      {/* Nominated player in the center */}
+      {nominatedIndex !== -1 && (
+        <div className="absolute left-[170px] top-[170px] w-[100px] h-[100px] flex flex-col items-center justify-center rounded-full bg-[#FFD600] shadow-2xl border-4 border-[#1B5E20] z-10">
+          <span className="font-bold text-[#1B5E20] text-lg">{participants[nominatedIndex]?.teamName}</span>
+          <span className="text-xs text-[#0288D1]">{participants[nominatedIndex]?.name}</span>
+          <Button
+            className="mt-2 bg-[#0288D1] hover:bg-[#1565C0] text-white px-3 py-1 text-xs"
+            onClick={onBid}
+            disabled={!myParticipant}
+            style={{ borderRadius: 20 }}
+          >
+            Place Bid
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function GamePage() {
   const { code } = useParams<{ code: string }>()
   const [game, setGame] = useState<Game | null>(null)
@@ -247,9 +332,60 @@ export default function GamePage() {
       )
     }
 
+    // --- Host: Only see participants list and controls, not bidding UI ---
+    if (isHost) {
+      return (
+        <Card className="overflow-hidden">
+          <div className="bg-gradient-to-r from-[#1B5E20] via-[#FFD600] to-[#0288D1] p-4 text-white">
+            <div className="flex items-center gap-2 text-lg font-semibold">
+              <Users className="w-5 h-5" />
+              Participants List
+            </div>
+            <div className="text-sm opacity-90">You are the host. You can only seed/add players and monitor the game.</div>
+          </div>
+          <CardContent className="p-4">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Team</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead className="text-right">Budget Left</TableHead>
+                  <TableHead className="text-right">Players</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {game.participants.map((p, i) => (
+                  <TableRow
+                    key={p.id}
+                    className={p.id === me?.pid ? "bg-muted/30" : ""}
+                    style={{
+                      background: p.id === me?.pid ? palette[i % palette.length] + "22" : undefined,
+                      color: p.id === me?.pid ? "#fff" : undefined,
+                      transition: "background 0.2s"
+                    }}
+                  >
+                    <TableCell className="font-medium" style={{ color: palette[i % palette.length] }}>{p.teamName}</TableCell>
+                    <TableCell>{p.name}</TableCell>
+                    <TableCell className="text-right">
+                      <span className="inline-flex items-center gap-1">
+                        <Wallet className="w-4 h-4" />
+                        {formatCr(p.budgetLeft)}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right">{p.roster.length}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )
+    }
+
+    // --- Participant: See round table and bidding UI ---
     return (
       <Card className="overflow-hidden">
-        <div className="bg-gradient-to-r from-emerald-600 to-amber-500 p-4 text-white">
+        <div className="bg-gradient-to-r from-[#1B5E20] via-[#FFD600] to-[#0288D1] p-4 text-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-lg font-semibold">
               <Gavel className="w-5 h-5" />
@@ -262,6 +398,17 @@ export default function GamePage() {
           </div>
         </div>
         <CardContent className="p-4 md:p-6 grid gap-4">
+          {/* Round Table UI */}
+          <RoundTable
+            participants={game.participants}
+            nominatedId={game.current?.highestBidderId}
+            onBid={() => {
+              // Focus bid input or scroll to bid panel
+              document.getElementById("bid")?.focus()
+            }}
+            myParticipant={myParticipant}
+          />
+
           {currentPlayer && game.current ? (
             <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-4 md:gap-6 items-center">
               <CountdownRing />
@@ -372,29 +519,6 @@ export default function GamePage() {
               </Button>
             </div>
           </div>
-
-          {isHost ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="default"
-                disabled={isPending || !game?.current}
-                onClick={() =>
-                  startTransition(async () => {
-                    try {
-                      await finalizeSale(String(code))
-                      onSuccess("Finalized")
-                      setBidInput("")
-                      fetchGame()
-                    } catch (e: any) {
-                      onError(e, "Failed to finalize")
-                    }
-                  })
-                }
-              >
-                Finalize Now
-              </Button>
-            </div>
-          ) : null}
         </CardContent>
       </Card>
     )
@@ -417,196 +541,217 @@ export default function GamePage() {
   }
 
   return (
-    <main className="p-4 md:p-6 max-w-6xl mx-auto grid gap-4">
-      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold flex items-center gap-2">
-            Room #{game.code}
-            <Badge variant={game.status === "live" ? "default" : game.status === "ended" ? "destructive" : "secondary"}>
-              {game.status.toUpperCase()}
-            </Badge>
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Share the code. Up to 8 teams. Budget cap 80 Cr. Roster cap {game.maxRoster}.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {isHost ? <Badge variant="outline">You are the Host</Badge> : <Badge variant="outline">Participant</Badge>}
-          <Button
-            variant="outline"
-            onClick={() => {
-              navigator.clipboard.writeText(window.location.href)
-              toast({ title: "Copied", description: "Shareable link copied to clipboard." })
-            }}
-          >
-            Copy Link
-          </Button>
-        </div>
-      </header>
+    <main
+      className="min-h-screen w-full flex flex-col items-center"
+      style={{
+        background: "linear-gradient(135deg, #1B5E20 0%, #FFD600 40%, #0288D1 80%, #FF6F00 100%)",
+        minHeight: "100vh",
+        width: "100vw",
+        padding: 0,
+        margin: 0,
+      }}
+    >
+      <CricBidHeader />
+      <div className="w-full max-w-6xl px-4 py-6 grid gap-4">
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold flex items-center gap-2">
+              Room #{game.code}
+              <Badge variant={game.status === "live" ? "default" : game.status === "ended" ? "destructive" : "secondary"}>
+                {game.status.toUpperCase()}
+              </Badge>
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Share the code. Up to 8 teams. Budget cap 80 Cr. Roster cap {game.maxRoster}.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {isHost ? <Badge variant="outline">You are the Host</Badge> : <Badge variant="outline">Participant</Badge>}
+            <Button
+              variant="outline"
+              onClick={() => {
+                navigator.clipboard.writeText(window.location.href)
+                toast({ title: "Copied", description: "Shareable link copied to clipboard." })
+              }}
+            >
+              Copy Link
+            </Button>
+          </div>
+        </header>
 
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5" />
-              <CardTitle>Participants</CardTitle>
-            </div>
-            <HostControls />
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Team</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead className="text-right">Budget Left</TableHead>
-                  <TableHead className="text-right">Players</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {game.participants.map((p) => (
-                  <TableRow key={p.id} className={p.id === me?.pid ? "bg-muted/30" : ""}>
-                    <TableCell className="font-medium">{p.teamName}</TableCell>
-                    <TableCell>{p.name}</TableCell>
-                    <TableCell className="text-right">
-                      <span className="inline-flex items-center gap-1">
-                        <Wallet className="w-4 h-4" />
-                        {formatCr(p.budgetLeft)}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">{p.roster.length}</TableCell>
+        <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="lg:col-span-2">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5" />
+                <CardTitle>Participants</CardTitle>
+              </div>
+              <HostControls />
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Team</TableHead>
+                    <TableHead>Owner</TableHead>
+                    <TableHead className="text-right">Budget Left</TableHead>
+                    <TableHead className="text-right">Players</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-5 h-5" />
-              <CardTitle>Your Roster</CardTitle>
-            </div>
-            <CardDescription>{myParticipant ? "Your team purchases" : "Join to start bidding"}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ScrollArea className="max-h-[260px] pr-3">
-              <div className="grid gap-2 text-sm">
-                {myParticipant?.roster.length ? (
-                  myParticipant.roster.map((r) => (
-                    <div key={r.playerId} className="flex items-center justify-between">
-                      <span>{r.name}</span>
-                      <span className="font-medium">{formatCr(r.price)}</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-muted-foreground text-sm">No players yet.</div>
-                )}
-              </div>
-            </ScrollArea>
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
-          <BiddingPanel />
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Info className="w-5 h-5" />
-              Players
-            </CardTitle>
-            <CardDescription>Nominate when live.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ScrollArea className="max-h-[360px] pr-3">
-              <div className="grid gap-2">
-                {game.players.filter((p) => p.status === "available").length === 0 ? (
-                  <div className="text-sm text-muted-foreground">No available players.</div>
-                ) : null}
-                {game.players
-                  .filter((p) => p.status === "available")
-                  .map((p) => (
-                    <div key={p.id} className="flex items-center justify-between gap-2 border rounded-md p-2">
-                      <div className="space-y-0.5">
-                        <div className="font-medium leading-tight">{p.name}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {(p.role || "Player") + " • Base " + formatCr(p.basePrice)}
-                        </div>
-                      </div>
-                      <NominateButton p={p} />
-                    </div>
+                </TableHeader>
+                <TableBody>
+                  {game.participants.map((p, i) => (
+                    <TableRow
+                      key={p.id}
+                      className={p.id === me?.pid ? "bg-muted/30" : ""}
+                      style={{
+                        background: p.id === me?.pid ? palette[i % palette.length] + "22" : undefined,
+                        color: p.id === me?.pid ? "#fff" : undefined,
+                        transition: "background 0.2s"
+                      }}
+                    >
+                      <TableCell className="font-medium" style={{ color: palette[i % palette.length] }}>{p.teamName}</TableCell>
+                      <TableCell>{p.name}</TableCell>
+                      <TableCell className="text-right">
+                        <span className="inline-flex items-center gap-1">
+                          <Wallet className="w-4 h-4" />
+                          {formatCr(p.budgetLeft)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right">{p.roster.length}</TableCell>
+                    </TableRow>
                   ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-5 h-5" />
+                <CardTitle>Your Roster</CardTitle>
               </div>
-            </ScrollArea>
-            <Separator className="my-4" />
-            <div className="grid gap-2">
-              <div className="text-sm font-medium">Sold</div>
-              <ScrollArea className="max-h-[160px] pr-3">
-                <div className="grid gap-1 text-sm">
-                  {game.players.filter((p) => p.status === "sold").length === 0 ? (
-                    <div className="text-sm text-muted-foreground">No sales yet.</div>
-                  ) : null}
-                  {game.players
-                    .filter((p) => p.status === "sold")
-                    .map((p) => {
-                      const team = game.participants.find((t) => t.id === p.soldTo)?.teamName || "—"
-                      return (
-                        <div key={p.id} className="flex items-center justify-between">
-                          <span>{p.name}</span>
-                          <span className="text-xs text-muted-foreground">{team}</span>
-                          <span className="font-medium">{formatCr(p.soldPrice || 0)}</span>
-                        </div>
-                      )
-                    })}
+              <CardDescription>{myParticipant ? "Your team purchases" : "Join to start bidding"}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ScrollArea className="max-h-[260px] pr-3">
+                <div className="grid gap-2 text-sm">
+                  {myParticipant?.roster.length ? (
+                    myParticipant.roster.map((r) => (
+                      <div key={r.playerId} className="flex items-center justify-between">
+                        <span>{r.name}</span>
+                        <span className="font-medium">{formatCr(r.price)}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-muted-foreground text-sm">No players yet.</div>
+                  )}
                 </div>
               </ScrollArea>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+            </CardContent>
+          </Card>
+        </section>
 
-      <section className="grid grid-cols-1 gap-4">
-        <Card>
-          <CardHeader className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Swords className="w-5 h-5" />
-              <CardTitle>Teams & Rosters</CardTitle>
-            </div>
-            <CardDescription>Host can monitor all teams</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {game.participants.map((t) => (
-                <div key={t.id} className="border rounded-lg p-3">
-                  <div className="flex items-center justify-between">
-                    <div className="font-semibold">{t.teamName}</div>
-                    <div className="text-xs text-muted-foreground">{formatCr(t.budgetLeft)}</div>
-                  </div>
-                  <div className="text-xs text-muted-foreground">Owner: {t.name}</div>
-                  <Separator className="my-2" />
-                  <div className="text-sm space-y-1 max-h-48 overflow-y-auto pr-2">
-                    {t.roster.length ? (
-                      t.roster.map((r) => (
-                        <div key={r.playerId} className="flex items-center justify-between">
-                          <span>{r.name}</span>
-                          <span className="font-medium">{formatCr(r.price)}</span>
+        <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2">
+            <BiddingPanel />
+          </div>
+
+          <Card className="h-[305px]">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Info className="w-5 h-5" />
+                Players
+              </CardTitle>
+              <CardDescription>Nominate when live.</CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-y-scroll">
+              <ScrollArea className="max-h-[360px] pr-3">
+                <div className="grid gap-2">
+                  {game.players.filter((p) => p.status === "available").length === 0 ? (
+                    <div className="text-sm text-muted-foreground">No available players.</div>
+                  ) : null}
+                  {game.players
+                    .filter((p) => p.status === "available")
+                    .map((p) => (
+                      <div key={p.id} className="flex items-center justify-between gap-2 border rounded-md p-2"
+                        style={{ borderColor: palette[game.players.findIndex(pl => pl.id === p.id) % palette.length], borderWidth: 2 }}>
+                        <div className="space-y-0.5">
+                          <div className="font-medium leading-tight" style={{ color: palette[game.players.findIndex(pl => pl.id === p.id) % palette.length] }}>{p.name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {(p.role || "Player") + " • Base " + formatCr(p.basePrice)}
+                          </div>
                         </div>
-                      ))
-                    ) : (
-                      <div className="text-muted-foreground text-xs">No players yet</div>
-                    )}
-                  </div>
+                        <NominateButton p={p} />
+                      </div>
+                    ))}
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+              </ScrollArea>
+              <Separator className="my-4" />
+              {/* <div className="grid gap-2">
+                <div className="text-sm font-medium">Sold</div>
+                <ScrollArea className="max-h-[160px] pr-3">
+                  <div className="grid gap-1 text-sm">
+                    {game.players.filter((p) => p.status === "sold").length === 0 ? (
+                      <div className="text-sm text-muted-foreground">No sales yet.</div>
+                    ) : null}
+                    {game.players
+                      .filter((p) => p.status === "sold")
+                      .map((p) => {
+                        const team = game.participants.find((t) => t.id === p.soldTo)?.teamName || "—"
+                        return (
+                          <div key={p.id} className="flex items-center justify-between">
+                            <span>{p.name}</span>
+                            <span className="text-xs text-muted-foreground">{team}</span>
+                            <span className="font-medium">{formatCr(p.soldPrice || 0)}</span>
+                          </div>
+                        )
+                      })}
+                  </div>
+                </ScrollArea>
+              </div> */}
+            </CardContent>
+          </Card>
+        </section>
+
+        <section className="grid grid-cols-1 gap-4">
+          <Card>
+            <CardHeader className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Swords className="w-5 h-5" />
+                <CardTitle>Teams & Rosters</CardTitle>
+              </div>
+              <CardDescription>Host can monitor all teams</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {game.participants.map((t, i) => (
+                  <div key={t.id} className="border rounded-lg p-3 shadow" style={{ border: `2px solid ${palette[i % palette.length]}` }}>
+                    <div className="flex items-center justify-between">
+                      <div className="font-semibold" style={{ color: palette[i % palette.length] }}>{t.teamName}</div>
+                      <div className="text-xs text-muted-foreground">{formatCr(t.budgetLeft)}</div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">Owner: {t.name}</div>
+                    <Separator className="my-2" />
+                    <div className="text-sm space-y-1 max-h-48 overflow-y-auto pr-2">
+                      {t.roster.length ? (
+                        t.roster.map((r) => (
+                          <div key={r.playerId} className="flex items-center justify-between">
+                            <span>{r.name}</span>
+                            <span className="font-medium">{formatCr(r.price)}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="text-muted-foreground text-xs">No players yet</div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </section>
+      </div>
     </main>
   )
 }
