@@ -24,8 +24,8 @@ function inMs(sec: number) {
   return Date.now() + sec * 1000
 }
 
-function getOrCreatePid() {
-  const c = cookies()
+async function getOrCreatePid() {
+  const c = await cookies()
   let pid = c.get("pid")?.value
   if (!pid) {
     pid = crypto.randomUUID()
@@ -46,7 +46,7 @@ export async function createGame(formData: FormData) {
     throw new Error("Please enter your name.")
   }
 
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
 
   // Host is NOT a participant. They only conduct.
@@ -85,7 +85,7 @@ export async function joinGame(formData: FormData) {
   if (!code || code.length !== 6 || !/^\d{6}$/.test(code)) {
     throw new Error("Please enter a valid 6-digit game code.")
   }
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -131,7 +131,7 @@ export async function joinGame(formData: FormData) {
 }
 
 export async function seed200Players(code: string) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -166,7 +166,7 @@ export async function seed200Players(code: string) {
 
 export async function addDefaultPlayers(code: string) {
   // kept for convenience — still available alongside 200 seed.
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -195,7 +195,7 @@ export async function addDefaultPlayers(code: string) {
 }
 
 export async function startAuction(code: string) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -214,7 +214,7 @@ export async function startAuction(code: string) {
 }
 
 export async function addPlayersFromText(code: string, text: string) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -254,7 +254,7 @@ export async function addPlayersFromText(code: string, text: string) {
 }
 
 export async function nominatePlayer(code: string, playerId: string, startPrice?: number) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -289,7 +289,7 @@ export async function nominatePlayer(code: string, playerId: string, startPrice?
 }
 
 export async function placeBid(code: string, bidAmount: number) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -359,7 +359,7 @@ export async function placeBid(code: string, bidAmount: number) {
 }
 
 export async function finalizeSale(code: string) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
@@ -455,7 +455,7 @@ export async function finalizeSale(code: string) {
 }
 
 export async function endAuction(code: string) {
-  const pid = getOrCreatePid()
+  const pid = await getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
