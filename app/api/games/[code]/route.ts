@@ -9,22 +9,30 @@ async function autoFinalizeIfExpired(game: Game) {
 
   const games = await getGamesCollection()
   const current = game.current
+  const finalizeFilter = {
+    code: game.code,
+    status: "live",
+    "current.playerId": current.playerId,
+    "current.highestBid": current.highestBid,
+    "current.expiresAt": { $lte: now },
+    "players.id": current.playerId,
+  }
   const player = (game.players || []).find((p) => p.id === current.playerId)
   if (!player) {
-    await games.updateOne(
-      { code: game.code },
+    const result = await games.updateOne(
+      { code: game.code, status: "live", "current.playerId": current.playerId, "current.expiresAt": { $lte: now } },
       {
         $set: { current: null },
         $push: { activity: { at: new Date().toISOString(), type: "timer_expired", message: "Timer expired." } },
       },
     )
-    return true
+    return result.modifiedCount > 0
   }
 
   const bidderId = current.highestBidderId
   if (!bidderId) {
-    await games.updateOne(
-      { code: game.code, "players.id": player.id },
+    const result = await games.updateOne(
+      { ...finalizeFilter, "current.highestBidderId": null },
       {
         $set: { current: null, "players.$.status": "unsold" },
         $push: {
@@ -36,7 +44,7 @@ async function autoFinalizeIfExpired(game: Game) {
         },
       },
     )
-    return true
+    return result.modifiedCount > 0
   }
 
   // Validate winner budget and roster capacity at the moment of finalize
@@ -46,8 +54,8 @@ async function autoFinalizeIfExpired(game: Game) {
   const price = Number(current.highestBid.toFixed(2))
   const maxRoster = fresh.maxRoster || 15
   if (!winner || winner.budgetLeft + 1e-9 < price || winner.roster.length >= maxRoster) {
-    await games.updateOne(
-      { code: game.code, "players.id": player.id, "current.expiresAt": { $lte: now } },
+    const result = await games.updateOne(
+      { ...finalizeFilter, "current.highestBidderId": bidderId },
       {
         $set: { current: null, "players.$.status": "unsold" },
         $push: {
@@ -59,11 +67,15 @@ async function autoFinalizeIfExpired(game: Game) {
         },
       },
     )
-    return true
+    return result.modifiedCount > 0
   }
 
-  await games.updateOne(
-    { code: game.code, "players.id": player.id, "current.expiresAt": { $lte: now } },
+  const result = await games.updateOne(
+    {
+      ...finalizeFilter,
+      "current.highestBidderId": bidderId,
+      participants: { $elemMatch: { id: bidderId, budgetLeft: { $gte: price }, [`roster.${maxRoster - 1}`]: { $exists: false } } },
+    },
     {
       $set: {
         current: null,
@@ -83,7 +95,7 @@ async function autoFinalizeIfExpired(game: Game) {
     },
     { arrayFilters: [{ "w.id": bidderId }] },
   )
-  return true
+  return result.modifiedCount > 0
 }
 
 export async function GET(_: Request, { params }: { params: { code: string } }) {

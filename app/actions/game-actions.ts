@@ -29,7 +29,7 @@ function getOrCreatePid() {
   let pid = c.get("pid")?.value
   if (!pid) {
     pid = crypto.randomUUID()
-    c.set("pid", pid, { httpOnly: true, sameSite: "lax", path: "/" })
+    c.set("pid", pid, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 })
   }
   return pid
 }
@@ -85,28 +85,22 @@ export async function joinGame(formData: FormData) {
   if (!code || code.length !== 6 || !/^\d{6}$/.test(code)) {
     throw new Error("Please enter a valid 6-digit game code.")
   }
-  if (!name || !teamName) {
-    throw new Error("Please enter your name and a team name.")
-  }
-
   const pid = getOrCreatePid()
   const games = await getGamesCollection()
   const game = (await games.findOne({ code })) as Game | null
   if (!game) throw new Error("Game not found.")
+  if (game.participants.some((p) => p.id === pid)) redirect(`/game/${code}`)
+  if (!name || !teamName) throw new Error("Please enter your name and a team name.")
   if (game.status === "ended") throw new Error("This game has ended.")
   if (game.hostId === pid) throw new Error("Host cannot join as a participant. You may spectate and conduct the game.")
-  if (game.participants.length >= game.maxParticipants) {
-    throw new Error("This game is full (max 8 participants).")
-  }
 
-  const already = game.participants.some((p) => p.id === pid)
-  if (already) {
-    redirect(`/game/${code}`)
-    return
-  }
-
-  await games.updateOne(
-    { code },
+  const joined = await games.updateOne(
+    {
+      code,
+      status: { $in: ["lobby", "live"] },
+      "participants.id": { $ne: pid },
+      $expr: { $lt: [{ $size: { $ifNull: ["$participants", []] } }, { $ifNull: ["$maxParticipants", MAX_PARTICIPANTS] }] },
+    },
     {
       $push: {
         participants: {
@@ -124,6 +118,14 @@ export async function joinGame(formData: FormData) {
       },
     },
   )
+
+  if (!joined.modifiedCount) {
+    const latest = (await games.findOne({ code })) as Game | null
+    if (latest?.participants.some((p) => p.id === pid)) redirect(`/game/${code}`)
+    if (!latest) throw new Error("Game not found.")
+    if (latest.status === "ended") throw new Error("This game has ended.")
+    throw new Error(`This room is full (max ${latest.maxParticipants} teams) or no longer accepting players.`)
+  }
 
   redirect(`/game/${code}`)
 }
@@ -199,10 +201,11 @@ export async function startAuction(code: string) {
   if (!game) throw new Error("Game not found.")
   if (game.hostId !== pid) throw new Error("Only the host can start the auction.")
   if (!game.players?.length) throw new Error("Add players before starting the auction.")
+  if (!game.participants?.length) throw new Error("At least one team must join before the auction can start.")
   if (game.status !== "lobby") throw new Error("Auction already started.")
 
   await games.updateOne(
-    { code },
+    { code, status: "lobby", players: { $exists: true, $ne: [] }, participants: { $exists: true, $ne: [] } },
     {
       $set: { status: "live" },
       $push: { activity: { at: nowISO(), type: "auction_started", message: "Auction started." } },
@@ -265,8 +268,8 @@ export async function nominatePlayer(code: string, playerId: string, startPrice?
 
   const start = typeof startPrice === "number" && startPrice > 0 ? startPrice : player.basePrice
 
-  await games.updateOne(
-    { code, "players.id": playerId, status: "live" },
+  const nominated = await games.updateOne(
+    { code, "players": { $elemMatch: { id: playerId, status: "available" } }, status: "live", current: null },
     {
       $set: {
         current: {
@@ -282,6 +285,7 @@ export async function nominatePlayer(code: string, playerId: string, startPrice?
       },
     },
   )
+  if (!nominated.modifiedCount) throw new Error("That player is no longer available or another player is already under auction.")
 }
 
 export async function placeBid(code: string, bidAmount: number) {
@@ -291,6 +295,8 @@ export async function placeBid(code: string, bidAmount: number) {
   if (!game) throw new Error("Game not found.")
   if (game.status !== "live") throw new Error("Auction is not live.")
   if (!game.current) throw new Error("No player is currently under auction.")
+  if (!Number.isFinite(bidAmount) || bidAmount <= 0) throw new Error("Enter a valid bid amount.")
+  if (game.current.expiresAt <= Date.now()) throw new Error("The bidding timer has ended. The sale is being finalized.")
 
   const me = game.participants.find((p) => p.id === pid)
   if (!me) throw new Error("You are not a participant in this game.")
@@ -319,13 +325,26 @@ export async function placeBid(code: string, bidAmount: number) {
     throw new Error("Insufficient budget for this bid.")
   }
 
-  await games.updateOne(
-    { code },
+  const now = Date.now()
+  const current = game.current
+  const currentBidder = current.highestBidderId
+  const filter: Record<string, any> = {
+    code,
+    status: "live",
+    "current.playerId": current.playerId,
+    "current.highestBid": current.highestBid,
+    "current.expiresAt": { $gt: now },
+    participants: { $elemMatch: { id: pid, budgetLeft: { $gte: bidAmount }, [`roster.${(game.maxRoster || MAX_ROSTER) - 1}`]: { $exists: false } } },
+  }
+  if (currentBidder) filter["current.highestBidderId"] = currentBidder
+  else filter["current.highestBidderId"] = null
+  const result = await games.updateOne(
+    filter,
     {
       $set: {
         "current.highestBid": Number(bidAmount.toFixed(2)),
         "current.highestBidderId": pid,
-        "current.expiresAt": inMs(BID_SECONDS), // refresh timer on each valid bid
+        "current.expiresAt": now + BID_SECONDS * 1000,
       },
       $push: {
         activity: {
@@ -336,6 +355,7 @@ export async function placeBid(code: string, bidAmount: number) {
       },
     },
   )
+  if (!result.modifiedCount) throw new Error("The bid changed or the timer ended. Refresh and try again.")
 }
 
 export async function finalizeSale(code: string) {
@@ -345,16 +365,26 @@ export async function finalizeSale(code: string) {
   if (!game) throw new Error("Game not found.")
   if (game.hostId !== pid) throw new Error("Only the host can finalize the sale.")
   if (!game.current) throw new Error("No player under auction.")
+  if (game.status !== "live") throw new Error("Auction is not live.")
+  if (game.current.expiresAt > Date.now()) throw new Error("Bidding is still open. The player will be sold when the timer ends.")
 
   const current = game.current
   const player = game.players.find((p) => p.id === current.playerId)
   if (!player) throw new Error("Player not found.")
+  const finalizeFilter = {
+    code,
+    status: "live",
+    "current.playerId": current.playerId,
+    "current.highestBid": current.highestBid,
+    "current.expiresAt": { $lte: Date.now() },
+    "players.id": player.id,
+  }
 
   const bidderId = current.highestBidderId
   if (!bidderId) {
     // Mark unsold
     await games.updateOne(
-      { code, "players.id": player.id },
+      { ...finalizeFilter, "current.highestBidderId": null },
       {
         $set: {
           current: null,
@@ -372,7 +402,7 @@ export async function finalizeSale(code: string) {
   if (winner.roster.length >= (game.maxRoster || MAX_ROSTER)) {
     // if roster full, mark unsold
     await games.updateOne(
-      { code, "players.id": player.id },
+      { ...finalizeFilter, "current.highestBidderId": bidderId },
       {
         $set: { current: null, "players.$.status": "unsold" },
         $push: {
@@ -384,7 +414,7 @@ export async function finalizeSale(code: string) {
   }
   if (winner.budgetLeft + 1e-9 < price) {
     await games.updateOne(
-      { code, "players.id": player.id },
+      { ...finalizeFilter, "current.highestBidderId": bidderId },
       {
         $set: { current: null, "players.$.status": "unsold" },
         $push: {
@@ -396,7 +426,11 @@ export async function finalizeSale(code: string) {
   }
 
   await games.updateOne(
-    { code, "players.id": player.id },
+    {
+      ...finalizeFilter,
+      "current.highestBidderId": bidderId,
+      participants: { $elemMatch: { id: bidderId, budgetLeft: { $gte: price }, [`roster.${(game.maxRoster || MAX_ROSTER) - 1}`]: { $exists: false } } },
+    },
     {
       $set: {
         current: null,
@@ -427,9 +461,10 @@ export async function endAuction(code: string) {
   if (!game) throw new Error("Game not found.")
   if (game.hostId !== pid) throw new Error("Only the host can end the auction.")
   if (game.status === "ended") return
+  if (game.current) throw new Error("Let the current player finish before ending the auction.")
 
   await games.updateOne(
-    { code },
+    { code, status: "live", current: null },
     {
       $set: { status: "ended", current: null },
       $push: { activity: { at: nowISO(), type: "auction_ended", message: "Auction ended." } },

@@ -19,7 +19,6 @@ import { formatCr, parseCr } from "@/lib/format"
 import {
   addPlayersFromText,
   endAuction,
-  finalizeSale,
   nominatePlayer,
   placeBid,
   seed200Players,
@@ -32,22 +31,13 @@ const BID_SECONDS = 30
 const MAX_ROSTER = 15
 
 // Cricket color palette
-const palette = [
-  "#1B5E20", // green
-  "#FFD600", // yellow
-  "#0288D1", // blue
-  "#FF6F00", // orange
-  "#C62828", // red
-  "#F9A825", // gold
-  "#43A047", // light green
-  "#1565C0", // deep blue
-]
+const palette = ["#4ba879", "#c29a51", "#6092aa", "#bc755a", "#a66d81", "#7b9b68", "#7884b1", "#b1844e"]
 
 // --- Header ---
 function CricBidHeader() {
   return (
-    <header className="w-full py-4 px-8 flex items-center justify-between bg-gradient-to-r from-[#1B5E20] via-[#FFD600] to-[#0288D1] shadow-lg mb-4 rounded-lg">
-      <h1 className="text-3xl font-bold text-white drop-shadow-lg tracking-wider">CricBid</h1>
+    <header className="room-topbar">
+      <div className="room-topbar-inner"><a href="/" className="brand"><span className="brand-mark"><Gavel size={18} /></span><span>cric<span className="brand-accent">bid</span></span></a><span className="nav-live"><span className="live-dot" /> LIVE AUCTION ROOM</span></div>
     </header>
   )
 }
@@ -230,7 +220,7 @@ export default function GamePage() {
               onError={onError}
             />
             <Button
-              disabled={isPending || !game.players.length}
+              disabled={isPending || !game.players.length || !game.participants.length}
               onClick={() =>
                 startTransition(async () => {
                   try {
@@ -251,7 +241,7 @@ export default function GamePage() {
           <>
             <Button
               variant="outline"
-              disabled={isPending}
+              disabled={isPending || Boolean(game.current)}
               onClick={() =>
                 startTransition(async () => {
                   try {
@@ -317,10 +307,18 @@ export default function GamePage() {
 
   function BiddingPanel() {
     if (!game) return null
-    if (game.status !== "live") {
+    if (game.status === "ended") {
       return (
         <Card className="overflow-hidden">
-          <div className="bg-gradient-to-r from-emerald-600 to-amber-500 p-4 text-white">
+          <div className="room-hero-band p-4 text-white"><div className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5" />Auction complete</div><div className="text-sm opacity-80">The final sales and team rosters are available below.</div></div>
+          <CardContent className="p-4"><div className="room-muted text-sm">This room is read-only.</div></CardContent>
+        </Card>
+      )
+    }
+    if (game.status === "lobby") {
+      return (
+        <Card className="overflow-hidden">
+          <div className="room-hero-band p-4 text-white">
             <div className="flex items-center gap-2 text-lg font-semibold">
               <Gavel className="w-5 h-5" />
               Auction Lobby
@@ -336,7 +334,7 @@ export default function GamePage() {
     if (isHost) {
       return (
         <Card className="overflow-hidden">
-          <div className="bg-gradient-to-r from-[#1B5E20] via-[#FFD600] to-[#0288D1] p-4 text-white">
+          <div className="room-hero-band p-4 text-white">
             <div className="flex items-center gap-2 text-lg font-semibold">
               <Users className="w-5 h-5" />
               Participants List
@@ -357,14 +355,13 @@ export default function GamePage() {
                 {game.participants.map((p, i) => (
                   <TableRow
                     key={p.id}
-                    className={p.id === me?.pid ? "bg-muted/30" : ""}
+                    className={p.id === me?.pid ? "room-highlight-row" : ""}
                     style={{
-                      background: p.id === me?.pid ? palette[i % palette.length] + "22" : undefined,
                       color: p.id === me?.pid ? "#fff" : undefined,
                       transition: "background 0.2s"
                     }}
                   >
-                    <TableCell className="font-medium" style={{ color: palette[i % palette.length] }}>{p.teamName}</TableCell>
+                    <TableCell className="font-medium">{p.teamName}</TableCell>
                     <TableCell>{p.name}</TableCell>
                     <TableCell className="text-right">
                       <span className="inline-flex items-center gap-1">
@@ -385,7 +382,7 @@ export default function GamePage() {
     // --- Participant: See round table and bidding UI ---
     return (
       <Card className="overflow-hidden">
-        <div className="bg-gradient-to-r from-[#1B5E20] via-[#FFD600] to-[#0288D1] p-4 text-white">
+        <div className="room-hero-band p-4 text-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-lg font-semibold">
               <Gavel className="w-5 h-5" />
@@ -451,7 +448,7 @@ export default function GamePage() {
                 }
                 value={bidInput}
                 onChange={(e) => setBidInput(e.target.value)}
-                disabled={!myParticipant || !game?.current}
+                disabled={!myParticipant || !game?.current || timeLeftMs <= 0}
               />
               <div className="flex flex-wrap gap-2">
                 {[0.25, 0.5, 1].map((inc) => (
@@ -468,7 +465,7 @@ export default function GamePage() {
                           : Number((game.current.startPrice + (inc - 0.25 >= 0 ? inc - 0.25 : 0)).toFixed(2))
                       setBidInput(base.toFixed(2))
                     }}
-                    disabled={!myParticipant || !game?.current}
+                    disabled={!myParticipant || !game?.current || timeLeftMs <= 0}
                   >
                     +{inc} Cr
                   </Button>
@@ -492,6 +489,7 @@ export default function GamePage() {
                 disabled={
                   !myParticipant ||
                   !game?.current ||
+                  timeLeftMs <= 0 ||
                   isPending ||
                   myParticipant.roster.length >= (game?.maxRoster || MAX_ROSTER)
                 }
@@ -526,7 +524,7 @@ export default function GamePage() {
 
   if (loading) {
     return (
-      <main className="p-4 max-w-6xl mx-auto">
+      <main className="room-shell p-4 max-w-6xl mx-auto">
         <div className="text-sm text-muted-foreground">Loading game...</div>
       </main>
     )
@@ -534,25 +532,19 @@ export default function GamePage() {
 
   if (!game) {
     return (
-      <main className="p-4 max-w-6xl mx-auto">
-        <div className="text-sm text-muted-foreground">Game not found.</div>
+      <main className="room-shell min-h-screen p-4 grid place-items-center">
+        <Card className="w-full max-w-md">
+          <CardHeader><CardTitle>Room unavailable</CardTitle><CardDescription>This room code may be incorrect or the room may have been removed.</CardDescription></CardHeader>
+          <CardContent><Button asChild><a href="/">Return to CricBid</a></Button></CardContent>
+        </Card>
       </main>
     )
   }
 
   return (
-    <main
-      className="min-h-screen w-full flex flex-col items-center"
-      style={{
-        background: "linear-gradient(135deg, #1B5E20 0%, #FFD600 40%, #0288D1 80%, #FF6F00 100%)",
-        minHeight: "100vh",
-        width: "100vw",
-        padding: 0,
-        margin: 0,
-      }}
-    >
+    <main className="room-shell">
       <CricBidHeader />
-      <div className="w-full max-w-6xl px-4 py-6 grid gap-4">
+      <div className="room-main grid gap-4">
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold flex items-center gap-2">
@@ -579,6 +571,25 @@ export default function GamePage() {
           </div>
         </header>
 
+        {game.status === "lobby" ? (
+          <Card className="room-readiness">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="font-semibold">{isHost ? "Get your auction ready" : "You’re in the auction lobby"}</div>
+                <div className="room-muted text-sm">{game.players.length} players loaded · {game.participants.length}/{game.maxParticipants} teams joined</div>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <Badge variant={game.players.length ? "default" : "secondary"}>{game.players.length ? "Player pool ready" : "Add a player pool"}</Badge>
+                <Badge variant={game.participants.length ? "default" : "secondary"}>{game.participants.length ? "Team joined" : "Waiting for teams"}</Badge>
+                {isHost && <Badge variant={game.players.length && game.participants.length ? "default" : "outline"}>{game.players.length && game.participants.length ? "Ready to start" : "Complete both steps to start"}</Badge>}
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+        {game.status === "ended" ? (
+          <Card className="room-ended-banner"><CardContent className="grid gap-4 p-4 sm:grid-cols-[1fr_auto] sm:items-center"><div><div className="font-semibold">Auction complete</div><div className="room-muted text-sm">Review the final sales and each team roster below. This room is read-only.</div></div><div className="flex gap-5"><div><div className="text-lg font-semibold">{game.players.filter((p) => p.status === "sold").length}</div><div className="room-muted text-xs">Sold</div></div><div><div className="text-lg font-semibold">{game.players.filter((p) => p.status === "unsold").length}</div><div className="room-muted text-xs">Unsold</div></div><div><div className="text-lg font-semibold">{formatCr(game.players.reduce((sum, p) => sum + (p.soldPrice || 0), 0))}</div><div className="room-muted text-xs">Total spent</div></div></div></CardContent></Card>
+        ) : null}
+
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <Card className="lg:col-span-2">
             <CardHeader className="flex flex-row items-center justify-between">
@@ -602,14 +613,13 @@ export default function GamePage() {
                   {game.participants.map((p, i) => (
                     <TableRow
                       key={p.id}
-                      className={p.id === me?.pid ? "bg-muted/30" : ""}
+                    className={p.id === me?.pid ? "room-highlight-row" : ""}
                       style={{
-                        background: p.id === me?.pid ? palette[i % palette.length] + "22" : undefined,
                         color: p.id === me?.pid ? "#fff" : undefined,
                         transition: "background 0.2s"
                       }}
                     >
-                      <TableCell className="font-medium" style={{ color: palette[i % palette.length] }}>{p.teamName}</TableCell>
+                      <TableCell className="font-medium">{p.teamName}</TableCell>
                       <TableCell>{p.name}</TableCell>
                       <TableCell className="text-right">
                         <span className="inline-flex items-center gap-1">
@@ -657,7 +667,7 @@ export default function GamePage() {
             <BiddingPanel />
           </div>
 
-          <Card className="h-[305px]">
+          <Card className="min-h-[305px]">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Info className="w-5 h-5" />
@@ -665,19 +675,16 @@ export default function GamePage() {
               </CardTitle>
               <CardDescription>Nominate when live.</CardDescription>
             </CardHeader>
-            <CardContent className="overflow-y-scroll">
+            <CardContent>
               <ScrollArea className="max-h-[360px] pr-3">
                 <div className="grid gap-2">
-                  {game.players.filter((p) => p.status === "available").length === 0 ? (
-                    <div className="text-sm text-muted-foreground">No available players.</div>
-                  ) : null}
+                  {game.players.filter((p) => p.status === "available").length === 0 ? <div className="text-sm text-muted-foreground">No available players.</div> : null}
                   {game.players
                     .filter((p) => p.status === "available")
                     .map((p) => (
-                      <div key={p.id} className="flex items-center justify-between gap-2 border rounded-md p-2"
-                        style={{ borderColor: palette[game.players.findIndex(pl => pl.id === p.id) % palette.length], borderWidth: 2 }}>
+                      <div key={p.id} className="room-player-row flex items-center justify-between gap-2 border rounded-md p-2">
                         <div className="space-y-0.5">
-                          <div className="font-medium leading-tight" style={{ color: palette[game.players.findIndex(pl => pl.id === p.id) % palette.length] }}>{p.name}</div>
+                          <div className="font-medium leading-tight">{p.name}</div>
                           <div className="text-xs text-muted-foreground">
                             {(p.role || "Player") + " • Base " + formatCr(p.basePrice)}
                           </div>
@@ -688,28 +695,27 @@ export default function GamePage() {
                 </div>
               </ScrollArea>
               <Separator className="my-4" />
-              {/* <div className="grid gap-2">
-                <div className="text-sm font-medium">Sold</div>
-                <ScrollArea className="max-h-[160px] pr-3">
-                  <div className="grid gap-1 text-sm">
-                    {game.players.filter((p) => p.status === "sold").length === 0 ? (
-                      <div className="text-sm text-muted-foreground">No sales yet.</div>
-                    ) : null}
-                    {game.players
-                      .filter((p) => p.status === "sold")
-                      .map((p) => {
-                        const team = game.participants.find((t) => t.id === p.soldTo)?.teamName || "—"
-                        return (
-                          <div key={p.id} className="flex items-center justify-between">
-                            <span>{p.name}</span>
-                            <span className="text-xs text-muted-foreground">{team}</span>
-                            <span className="font-medium">{formatCr(p.soldPrice || 0)}</span>
-                          </div>
-                        )
-                      })}
-                  </div>
-                </ScrollArea>
-              </div> */}
+              <div className="mb-2 text-sm font-medium">Sold players · {game.players.filter((p) => p.status === "sold").length}</div>
+              <ScrollArea className="max-h-[150px] pr-3">
+                <div className="grid gap-2 text-sm">
+                  {game.players.filter((p) => p.status === "sold").length === 0 ? <div className="text-sm text-muted-foreground">Sales will appear here as lots close.</div> : null}
+                  {game.players.filter((p) => p.status === "sold").map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2">
+                      <span className="truncate">{p.name}</span>
+                      <span className="room-muted truncate text-xs">{game.participants.find((t) => t.id === p.soldTo)?.teamName || "Team"}</span>
+                      <span className="font-medium">{formatCr(p.soldPrice || 0)}</span>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+              <Separator className="my-4" />
+              <div className="mb-2 text-sm font-medium">Unsold players ({game.players.filter((p) => p.status === "unsold").length})</div>
+              <ScrollArea className="max-h-[100px] pr-3">
+                <div className="grid gap-2 text-sm">
+                  {game.players.filter((p) => p.status === "unsold").length === 0 ? <div className="text-sm text-muted-foreground">No unsold players.</div> : null}
+                  {game.players.filter((p) => p.status === "unsold").map((p) => <div key={p.id} className="flex items-center justify-between"><span>{p.name}</span><span className="room-muted text-xs">Unsold</span></div>)}
+                </div>
+              </ScrollArea>
             </CardContent>
           </Card>
         </section>
@@ -726,9 +732,9 @@ export default function GamePage() {
             <CardContent>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {game.participants.map((t, i) => (
-                  <div key={t.id} className="border rounded-lg p-3 shadow" style={{ border: `2px solid ${palette[i % palette.length]}` }}>
+                  <div key={t.id} className="room-team-card border rounded-lg p-3 shadow">
                     <div className="flex items-center justify-between">
-                      <div className="font-semibold" style={{ color: palette[i % palette.length] }}>{t.teamName}</div>
+                      <div className="font-semibold">{t.teamName}</div>
                       <div className="text-xs text-muted-foreground">{formatCr(t.budgetLeft)}</div>
                     </div>
                     <div className="text-xs text-muted-foreground">Owner: {t.name}</div>
